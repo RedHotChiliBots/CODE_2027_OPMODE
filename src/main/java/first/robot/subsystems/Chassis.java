@@ -1,0 +1,532 @@
+
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+package first.robot.subsystems;
+
+import static org.wpilib.units.Units.Degrees;
+import static org.wpilib.units.Units.DegreesPerSecond;
+
+import com.studica.frc.Navx;
+
+// import org.wpilib.hardware.hal.SimDevice;  //TODO Add Simulation
+import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.linalg.VecBuilder;
+import org.wpilib.math.estimator.SwerveDrivePoseEstimator;
+import org.wpilib.math.filter.SlewRateLimiter;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.math.kinematics.SwerveDriveKinematics;
+// import org.wpilib.math.kinematics.SwerveDriveOdometry;  //TODO Remove Odometry
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.kinematics.SwerveModuleVelocity;
+import org.wpilib.math.numbers.N1;
+import org.wpilib.math.numbers.N3;
+// import org.wpilib.math.system.DCMotor; //TODO Add Simulation
+import org.wpilib.math.util.Units;
+import org.wpilib.util.WPIUtilJNI;
+import org.wpilib.driverstation.DriverStationErrors;
+import org.wpilib.hardware.power.PowerDistribution;
+// import org.wpilib.ADXRS450_Gyro; //TODO Add Simulation
+//import org.wpilib.ADIS16470_IMU;
+//import org.wpilib.driverstation.Alliance;
+import org.wpilib.hardware.power.PowerDistribution.ModuleType;
+// import org.wpilib.simulation.ADXRS450_GyroSim; //TODO Add Simulation
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.command2.SubsystemBase;
+import first.robot.Constants.CANIdConstants;
+import first.robot.Constants.ChassisConstants;
+import first.utils.SwerveUtils;
+
+public class Chassis extends SubsystemBase {
+  // Create MAXSwerveModules
+  private final MAXSwerveModule m_frontLeft = new MAXSwerveModule(
+      CANIdConstants.kFrontLeftDrivingCanId,
+      CANIdConstants.kFrontLeftTurningCanId,
+      ChassisConstants.kFrontLeftChassisAngularOffset);
+
+  private final MAXSwerveModule m_frontRight = new MAXSwerveModule(
+      CANIdConstants.kFrontRightDrivingCanId,
+      CANIdConstants.kFrontRightTurningCanId,
+      ChassisConstants.kFrontRightChassisAngularOffset);
+
+  private final MAXSwerveModule m_rearLeft = new MAXSwerveModule(
+      CANIdConstants.kRearLeftDrivingCanId,
+      CANIdConstants.kRearLeftTurningCanId,
+      ChassisConstants.kBackLeftChassisAngularOffset);
+
+  private final MAXSwerveModule m_rearRight = new MAXSwerveModule(
+      CANIdConstants.kRearRightDrivingCanId,
+      CANIdConstants.kRearRightTurningCanId,
+      ChassisConstants.kBackRightChassisAngularOffset);
+
+  // ==============================================================
+  // NavX3 IMU (SystemCore has no MXP port: the NavX3 connects over USB or CAN)
+  private Navx navx = null;
+
+  // Last heading the NavX reported, used while it is not streaming
+  private Rotation2d lastHeading = Rotation2d.ZERO;
+
+  private double pitchOffset = 0.0;
+  private double rollOffset = 0.0;
+
+  private PowerDistribution pdh = new PowerDistribution(CANIdConstants.kCanBus, CANIdConstants.kPDHCanID, ModuleType.REV);
+
+  // The gyro sensor
+  // private final ADIS16470_IMU m_gyro = new ADIS16470_IMU();
+
+  // Slew rate filter variables for controlling lateral acceleration
+  private double m_currentRotation = 0.0;
+  private double m_currentTranslationDir = 0.0;
+  private double m_currentTranslationMag = 0.0;
+
+  private SlewRateLimiter m_magLimiter = new SlewRateLimiter(ChassisConstants.kMagnitudeSlewRate);
+  private SlewRateLimiter m_rotLimiter = new SlewRateLimiter(ChassisConstants.kRotationalSlewRate);
+  private double m_prevTime = WPIUtilJNI.now() * 1e-6;
+
+  SwerveDrivePoseEstimator poseEstimator = null;
+
+  // private final SwerveDriveSim swerveDriveSim; //TODO Add Simulation
+
+  // private final ADXRS450_GyroSim gyroSim;
+  // private final SimDevice gyroSim;
+
+  private boolean calcPitch = false;
+  private int cntPitch = 0;
+  private double pitch = 0.0;
+  private double totPitch = 0.0;
+  private double maxPitch = 0.0;
+  private double minPitch = 0.0;
+  private double avgPitch = 0.0;
+
+  private Pose2d origPose = null;
+  private Pose2d currPose = null;
+
+
+  /** Creates a new DriveSubsystem. */
+  public Chassis() {
+    System.out.println("+++++ Starting Chassis Constructor +++++");
+
+    // ==============================================================
+    // Initialize Rev PDH
+    pdh.clearStickyFaults();
+
+    // ==============================================================
+    // Initialize NavX3 on any SystemCore USB port at 100 Hz.
+    // For CAN instead: new Navx(canId, CANIdConstants.kCanBus, 100)
+    try {
+      navx = Navx.usb(100);
+    } catch (RuntimeException ex) {
+      DriverStationErrors.reportError("Error instantiating navX-MXP:  " + ex.getMessage(), true);
+    }
+
+    // The robot pose estimator for tracking swerve odometry and applying vision
+    // corrections.
+    poseEstimator = new SwerveDrivePoseEstimator(
+        ChassisConstants.kDriveKinematics,
+        getRotation2d(),
+        getModulePositions(),
+        new Pose2d(),
+        VecBuilder.fill(0.05, 0.05, Units.degreesToRadians(5)),
+        VecBuilder.fill(0.5, 0.5, Units.degreesToRadians(30)));
+
+    zeroYaw();
+    getPose().getRotation().getDegrees();
+    resetPose(getPose());
+
+    origPose = getPose();
+    double[] origPoseArray = new double[] { origPose.getX(), origPose.getY(), origPose.getRotation().getDegrees() };
+    Telemetry.log("pose/orig", origPoseArray);
+
+    setChannelOff();
+
+    pitchOffset = Math.toRadians(-getPitch());
+    rollOffset = Math.toRadians(-getRoll());
+
+    System.out.println("----- Ending Chassis Constructor -----");
+  }
+
+  @Override
+  public void periodic() {
+    updateOdometry();
+  
+    currPose = getPose();
+    double[] currPoseArray = new double[] { currPose.getX(), currPose.getY(), currPose.getRotation().getDegrees() };
+    Telemetry.log("pose/curr", currPoseArray);
+
+    if (calcPitch) {
+      pitch = navx.getPitch().map(a -> a.in(Degrees)).orElse(pitch);
+      totPitch += pitch;
+      cntPitch += 1;
+      avgPitch = totPitch / cntPitch;
+      if (pitch > maxPitch)
+        maxPitch = pitch;
+      if (pitch < minPitch)
+        minPitch = pitch;
+    }
+
+    Telemetry.log("Chassis/Angle", getAngle());
+    Telemetry.log("Chassis/Yaw", getYaw());
+    Telemetry.log("Chassis/Pitch", getPitch());
+    Telemetry.log("Chassis/Roll", getRoll());
+    Telemetry.log("Chassis/Rotation2d", getRotation2d().getDegrees());
+    Telemetry.log("Chassis/NavxConnected", navx != null && navx.isConnected());
+
+    // Add Swerve Drive to SmartDashboard
+    // SwerveModuleVelocity[] currentStates = new SwerveModuleVelocity[4];
+
+    // currentStates[0] = m_frontLeft.getState();
+    // currentStates[1] = m_frontRight.getState();
+    // currentStates[2] = m_rearLeft.getState();
+    // currentStates[3] = m_rearRight.getState();
+
+    // double[] stateAdv = new double[8];
+
+    // for (int i = 0; i < 4; i++) {
+    // stateAdv[2 * i] = currentStates[i].angle.getDegrees();
+    // stateAdv[2 * i + 1] = currentStates[i].velocity;
+    // }
+
+    // Telemetry.log("swerve/status", stateAdv);
+    // SmartDashboard.putNumber("swerve/velocity-rpm", m_frontLeft.getDriveVel());
+    // SmartDashboard.putNumber("swerve/posfactorC",
+    // SwerveModuleConstants.kDrivingEncoderPositionFactor);
+    // SmartDashboard.putNumber("swerve/velfactorC",
+    // SwerveModuleConstants.kDrivingEncoderVelocityFactor);
+    // SmartDashboard.putNumber("swerve/posfactorE",
+    // m_frontLeft.getDrivePosFactor());
+    // SmartDashboard.putNumber("swerve/velfactorE",
+    // m_frontLeft.getDriveVelFactor());
+    // SmartDashboard.putBoolean("pdh/channel", pdh.getSwitchableChannel());
+  }
+
+  /** Updates the field relative position of the robot. */
+  public void updateOdometry() {
+    poseEstimator.update(
+        getRotation2d(),
+        getModulePositions());
+  }
+
+  public void setCalcPitch(boolean p) {
+    calcPitch = p;
+  }
+
+  public boolean isCalcPitch() {
+    return calcPitch;
+  }
+
+  // public double getPitch() {
+  // return Math.toDegrees(SwerveUtils.WrapAngle(Math.toRadians(ahrs.getPitch()) +
+  // pitchOffset));
+  // }
+
+  public double getPitch() {
+    return pitch + Math.toDegrees(pitchOffset);
+  }
+
+  public double getMinPitch() {
+    return minPitch;
+  }
+
+  public double getMaxPitch() {
+    return maxPitch;
+  }
+
+  public double getAvgPitch() {
+    return avgPitch;
+  }
+
+  public void setChannelOn() {
+    pdh.setSwitchableChannel(true);
+  }
+
+  public void setChannelOff() {
+    pdh.setSwitchableChannel(false);
+  }
+
+  /**
+   * Get the SwerveModulePosition of each swerve module (position, angle). The
+   * returned array order
+   * matches the kinematics module order.
+   */
+  public SwerveModulePosition[] getModulePositions() {
+    return new SwerveModulePosition[] {
+        m_frontLeft.getPosition(),
+        m_frontRight.getPosition(),
+        m_rearLeft.getPosition(),
+        m_rearRight.getPosition()
+    };
+  }
+
+  /**
+   * See {@link SwerveDrivePoseEstimator#addVisionMeasurement(Pose2d, double)}.
+   */
+  public void addVisionMeasurement(Pose2d visionMeasurement, double timestampSeconds) {
+    poseEstimator.addVisionMeasurement(visionMeasurement, timestampSeconds);
+  }
+
+  /**
+   * See
+   * {@link SwerveDrivePoseEstimator#addVisionMeasurement(Pose2d, double, Matrix)}.
+   */
+  public void addVisionMeasurement(
+      Pose2d visionMeasurement, double timestampSeconds, Matrix<N3, N1> stdDevs) {
+    poseEstimator.addVisionMeasurement(visionMeasurement, timestampSeconds, stdDevs);
+  }
+
+  /**
+   * Reset the estimated pose of the swerve drive on the field.
+   *
+   * @param pose         New robot pose.
+   * @param resetSimPose If the simulated robot pose should also be reset. This
+   *                     effectively
+   *                     teleports the robot and should only be used during the
+   *                     setup of the simulation world.
+   */
+  public void resetPose(Pose2d pose, boolean resetSimPose) { 
+    poseEstimator.resetPosition(getRotation2d(), getModulePositions(), pose);
+  }
+
+    public void resetPose(Pose2d pose) {
+    resetPose(pose, false);
+  }
+
+  /** Get the estimated pose of the swerve drive on the field. */
+  public Pose2d getPose() {
+    return poseEstimator.getEstimatedPosition();
+  }
+
+  /** Raw gyro yaw (this may not match the field heading!). */
+  public double getYaw() {
+    return navx == null ? 0.0 : navx.getYaw().map(a -> a.in(Degrees)).orElse(0.0);
+  }
+
+  public double getRoll() {
+    double roll = navx == null ? 0.0 : navx.getRoll().map(a -> a.in(Degrees)).orElse(0.0);
+    return Math.toDegrees(SwerveUtils.WrapAngle(Math.toRadians(-roll) + rollOffset));
+  }
+
+  /** Robot heading, counterclockwise positive. Holds the last reading if the NavX stops streaming. */
+  public Rotation2d getRotation2d() {
+    if (navx != null) {
+      navx.getRotation2d().ifPresent(r -> lastHeading = r);
+    }
+    return lastHeading;
+  }
+
+  /** Continuous heading in degrees, which does not wrap at +/-180. */
+  public double getAngle() {
+    return navx == null ? 0.0 : navx.getAngle().map(a -> a.in(Degrees)).orElse(0.0);
+  }
+
+  /**
+   * Returns the currently-estimated pose of the robot.
+   *
+   * @return The pose.
+   */
+  // public Pose2d getPose() { //TODO Remove Odometry
+  // return m_odometry.getPoseMeters();
+  // }
+
+  /**
+   * Resets the odometry to the specified pose.
+   *
+   * @param pose The pose to which to set the odometry.
+   */
+  // public void resetPose(Pose2d pose) { //TODO Remove Odometry
+  // m_odometry.resetPosition(
+  // Rotation2d.fromDegrees(-ahrs.getAngle()),
+  // new SwerveModulePosition[] {
+  // m_frontLeft.getPosition(),
+  // m_frontRight.getPosition(),
+  // m_rearLeft.getPosition(),
+  // m_rearRight.getPosition()
+  // },
+  // pose);
+  // }
+
+  /**
+   * 
+   * @param xSpeed
+   * @param ySpeed
+   * @param rot
+   * @param fieldRelative
+   * @param rateLimit
+   */
+  public ChassisVelocities getRobotRelativeSpeeds() {
+    // Convert module states to chassis speeds
+    ChassisVelocities chassisSpeeds = ChassisConstants.kDriveKinematics.toChassisVelocities(
+        m_frontLeft.getState(), m_frontRight.getState(), m_rearLeft.getState(), m_rearRight.getState());
+
+    return chassisSpeeds;
+  }
+
+  /**
+   * 
+   * @param xSpeed
+   * @param ySpeed
+   * @param rot
+   * @param fieldRelative
+   * @param rateLimit
+   */
+  public void driveRobotRelative(ChassisVelocities chassisSpeeds) {
+    var swerveModuleStates = SwerveDriveKinematics.desaturateWheelVelocities(
+        ChassisConstants.kDriveKinematics.toSwerveModuleVelocities(chassisSpeeds),
+        ChassisConstants.kMaxSpeedMetersPerSecond);
+    m_frontLeft.setDesiredState(swerveModuleStates[0]);
+    m_frontRight.setDesiredState(swerveModuleStates[1]);
+    m_rearLeft.setDesiredState(swerveModuleStates[2]);
+    m_rearRight.setDesiredState(swerveModuleStates[3]);
+  }
+
+  private boolean flipPath = false;
+
+  public void setFlipPath(boolean fp) {
+    flipPath = fp;
+  }
+
+  public boolean getFlipPath() {
+    return flipPath;
+  }
+
+  /**
+   * Method to drive the robot using joystick info.
+   *
+   * @param xSpeed        Speed of the robot in the x direction (forward).
+   * @param ySpeed        Speed of the robot in the y direction (sideways).
+   * @param rot           Angular rate of the robot.
+   * @param fieldRelative Whether the provided x and y speeds are relative to the
+   *                      field.
+   * @param rateLimit     Whether to enable rate limiting for smoother control.
+   */
+  public void drive(double xSpeed, double ySpeed, double rot, boolean fieldRelative, boolean rateLimit) {
+
+    double xSpeedCommanded;
+    double ySpeedCommanded;
+
+    if (rateLimit) {
+      // Convert XY to polar for rate limiting
+      double inputTranslationDir = Math.atan2(ySpeed, xSpeed);
+      double inputTranslationMag = Math.sqrt(Math.pow(xSpeed, 2) + Math.pow(ySpeed, 2));
+
+      // Calculate the direction slew rate based on an estimate of the lateral
+      // acceleration
+      double directionSlewRate;
+      if (m_currentTranslationMag != 0.0) {
+        directionSlewRate = Math.abs(ChassisConstants.kDirectionSlewRate / m_currentTranslationMag);
+      } else {
+        directionSlewRate = 500.0; // some high number that means the slew rate is effectively instantaneous
+      }
+
+      double currentTime = WPIUtilJNI.now() * 1e-6;
+      double elapsedTime = currentTime - m_prevTime;
+      double angleDif = SwerveUtils.AngleDifference(inputTranslationDir, m_currentTranslationDir);
+      if (angleDif < 0.45 * Math.PI) {
+        m_currentTranslationDir = SwerveUtils.StepTowardsCircular(m_currentTranslationDir, inputTranslationDir,
+            directionSlewRate * elapsedTime);
+        m_currentTranslationMag = m_magLimiter.calculate(inputTranslationMag);
+      } else if (angleDif > 0.85 * Math.PI) {
+        if (m_currentTranslationMag > 1e-4) { // some small number to avoid floating-point errors with equality checking
+          // keep currentTranslationDir unchanged
+          m_currentTranslationMag = m_magLimiter.calculate(0.0);
+        } else {
+          m_currentTranslationDir = SwerveUtils.WrapAngle(m_currentTranslationDir + Math.PI);
+          m_currentTranslationMag = m_magLimiter.calculate(inputTranslationMag);
+        }
+      } else {
+        m_currentTranslationDir = SwerveUtils.StepTowardsCircular(m_currentTranslationDir, inputTranslationDir,
+            directionSlewRate * elapsedTime);
+        m_currentTranslationMag = m_magLimiter.calculate(0.0);
+      }
+      m_prevTime = currentTime;
+
+      xSpeedCommanded = m_currentTranslationMag * Math.cos(m_currentTranslationDir);
+      ySpeedCommanded = m_currentTranslationMag * Math.sin(m_currentTranslationDir);
+      m_currentRotation = m_rotLimiter.calculate(rot);
+
+    } else {
+      xSpeedCommanded = xSpeed;
+      ySpeedCommanded = ySpeed;
+      m_currentRotation = rot;
+    }
+
+    // Convert the commanded speeds into the correct units for the drivetrain
+    double xSpeedDelivered = xSpeedCommanded * ChassisConstants.kMaxSpeedMetersPerSecond;
+    double ySpeedDelivered = ySpeedCommanded * ChassisConstants.kMaxSpeedMetersPerSecond;
+    double rotDelivered = m_currentRotation * ChassisConstants.kMaxAngularSpeed;
+
+    var chassisVelocities = new ChassisVelocities(xSpeedDelivered, ySpeedDelivered, rotDelivered);
+    if (fieldRelative) {
+      chassisVelocities = chassisVelocities.toRobotRelative(getRotation2d());
+    }
+    var swerveModuleStates = SwerveDriveKinematics.desaturateWheelVelocities(
+        ChassisConstants.kDriveKinematics.toSwerveModuleVelocities(chassisVelocities),
+        ChassisConstants.kMaxSpeedMetersPerSecond);
+    m_frontLeft.setDesiredState(swerveModuleStates[0]);
+    m_frontRight.setDesiredState(swerveModuleStates[1]);
+    m_rearLeft.setDesiredState(swerveModuleStates[2]);
+    m_rearRight.setDesiredState(swerveModuleStates[3]);
+  }
+
+  /**
+   * Sets the wheels into an X formation to prevent movement.
+   */
+  public void setX() {
+    m_frontLeft.setDesiredState(new SwerveModuleVelocity(0, Rotation2d.fromDegrees(45)));
+    m_frontRight.setDesiredState(new SwerveModuleVelocity(0, Rotation2d.fromDegrees(-45)));
+    m_rearLeft.setDesiredState(new SwerveModuleVelocity(0, Rotation2d.fromDegrees(-45)));
+    m_rearRight.setDesiredState(new SwerveModuleVelocity(0, Rotation2d.fromDegrees(45)));
+  }
+
+  /**
+   * Stops wheels.
+   */
+  public void stopChassis() {
+    m_frontLeft.setDesiredState(new SwerveModuleVelocity(0, m_frontLeft.getState().angle));
+    m_frontRight.setDesiredState(new SwerveModuleVelocity(0, m_frontRight.getState().angle));
+    m_rearLeft.setDesiredState(new SwerveModuleVelocity(0, m_rearLeft.getState().angle));
+    m_rearRight.setDesiredState(new SwerveModuleVelocity(0, m_rearRight.getState().angle));
+  }
+
+  /**
+   * Sets the swerve ModuleStates.
+   *
+   * @param desiredStates The desired SwerveModule states.
+   */
+  public void setModuleStates(SwerveModuleVelocity[] states) {
+    var desiredStates = SwerveDriveKinematics.desaturateWheelVelocities(
+        states, ChassisConstants.kMaxSpeedMetersPerSecond);
+    m_frontLeft.setDesiredState(desiredStates[0]);
+    m_frontRight.setDesiredState(desiredStates[1]);
+    m_rearLeft.setDesiredState(desiredStates[2]);
+    m_rearRight.setDesiredState(desiredStates[3]);
+  }
+
+  /** Resets the drive encoders to currently read a position of 0. */
+  public void resetEncoders() {
+    m_frontLeft.resetEncoders();
+    m_rearLeft.resetEncoders();
+    m_frontRight.resetEncoders();
+    m_rearRight.resetEncoders();
+  }
+
+  /** Zeroes the heading of the robot. */
+  public void zeroYaw() {
+    if (navx != null) {
+      navx.resetYaw();
+    }
+  }
+
+  /**
+   * Returns the turn rate of the robot.
+   *
+   * @return The turn rate of the robot, in degrees per second
+   */
+  public double getTurnRate() {
+    double rate = navx == null ? 0.0
+        : navx.getAngularVelocity().map(w -> w.z().in(DegreesPerSecond)).orElse(0.0);
+    return rate * (ChassisConstants.kGyroReversed ? -1.0 : 1.0);
+  }
+}
