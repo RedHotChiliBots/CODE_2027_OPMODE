@@ -44,6 +44,10 @@ import first.robot.Constants.CANIdConstants;
 import first.robot.Constants.ChassisConstants;
 import first.utils.SwerveUtils;
 
+/**
+ * The swerve drive base: four MAXSwerve modules, a NavX3 gyro and a pose estimator. Also publishes
+ * the robot pose for Elastic and provides a simple model for driving in simulation.
+ */
 public class Chassis extends SubsystemBase {
   // Create MAXSwerveModules
   private final MAXSwerveModule m_frontLeft = new MAXSwerveModule(
@@ -133,7 +137,10 @@ public class Chassis extends SubsystemBase {
   private Pose2d currPose = null;
 
 
-  /** Creates a new DriveSubsystem. */
+  /**
+   * Creates the chassis: sets up the four swerve modules, the PDH, the NavX3 and the pose
+   * estimator, zeroes the gyro, and starts publishing the field for Elastic.
+   */
   public Chassis() {
     System.out.println("+++++ Starting Chassis Constructor +++++");
 
@@ -182,6 +189,11 @@ public class Chassis extends SubsystemBase {
     System.out.println("----- Ending Chassis Constructor -----");
   }
 
+  /**
+   * Runs every robot loop (called by the CommandScheduler). Updates the pose estimate, publishes
+   * the pose for Elastic's Field widget, tracks pitch statistics when enabled with
+   * {@link #setCalcPitch(boolean)}, and logs gyro telemetry under {@code Chassis/}.
+   */
   @Override
   public void periodic() {
     updateOdometry();
@@ -239,6 +251,11 @@ public class Chassis extends SubsystemBase {
     // SmartDashboard.putBoolean("pdh/channel", pdh.getSwitchableChannel());
   }
 
+  /**
+   * Runs every robot loop in simulation only. Advances each simulated swerve module and turns the
+   * simulated gyro by the chassis rotation rate, since the SPARKs and NavX report nothing in
+   * simulation.
+   */
   @Override
   public void simulationPeriodic() {
     double dt = 0.02; // robot loop period
@@ -260,10 +277,22 @@ public class Chassis extends SubsystemBase {
         getModulePositions());
   }
 
+  /**
+   * Turns pitch tracking on or off. While on, {@link #periodic()} reads the NavX pitch each loop
+   * and updates the minimum, maximum and average pitch.
+   *
+   * @param p true to track pitch, false to stop
+   */
   public void setCalcPitch(boolean p) {
     calcPitch = p;
   }
 
+  /**
+   * Returns whether pitch tracking is on.
+   *
+   * @return true if pitch is being tracked
+   * @see #setCalcPitch(boolean)
+   */
   public boolean isCalcPitch() {
     return calcPitch;
   }
@@ -273,34 +302,57 @@ public class Chassis extends SubsystemBase {
   // pitchOffset));
   // }
 
+  /**
+   * Returns the robot pitch, corrected by the offset measured at startup. The underlying reading is
+   * only refreshed while pitch tracking is on ({@link #setCalcPitch(boolean)}).
+   *
+   * @return pitch in degrees
+   */
   public double getPitch() {
     return pitch + Math.toDegrees(pitchOffset);
   }
 
+  /**
+   * Returns the lowest pitch seen while pitch tracking was on.
+   *
+   * @return minimum pitch in degrees
+   */
   public double getMinPitch() {
     return minPitch;
   }
 
+  /**
+   * Returns the highest pitch seen while pitch tracking was on.
+   *
+   * @return maximum pitch in degrees
+   */
   public double getMaxPitch() {
     return maxPitch;
   }
 
+  /**
+   * Returns the average pitch over all loops while pitch tracking was on.
+   *
+   * @return average pitch in degrees
+   */
   public double getAvgPitch() {
     return avgPitch;
   }
 
+  /** Turns on the PDH's switchable channel. */
   public void setChannelOn() {
     pdh.setSwitchableChannel(true);
   }
 
+  /** Turns off the PDH's switchable channel. */
   public void setChannelOff() {
     pdh.setSwitchableChannel(false);
   }
 
   /**
-   * Get the SwerveModulePosition of each swerve module (position, angle). The
-   * returned array order
-   * matches the kinematics module order.
+   * Gets the distance travelled and angle of each swerve module.
+   *
+   * @return module positions in kinematics order: front left, front right, rear left, rear right
    */
   public SwerveModulePosition[] getModulePositions() {
     return new SwerveModulePosition[] {
@@ -312,15 +364,24 @@ public class Chassis extends SubsystemBase {
   }
 
   /**
-   * See {@link SwerveDrivePoseEstimator#addVisionMeasurement(Pose2d, double)}.
+   * Corrects the pose estimate with a pose measured by vision, using the default vision standard
+   * deviations. See {@link SwerveDrivePoseEstimator#addVisionMeasurement(Pose2d, double)}.
+   *
+   * @param visionMeasurement robot pose on the field measured by vision
+   * @param timestampSeconds when the measurement was taken, in seconds
    */
   public void addVisionMeasurement(Pose2d visionMeasurement, double timestampSeconds) {
     poseEstimator.addVisionMeasurement(visionMeasurement, timestampSeconds);
   }
 
   /**
-   * See
+   * Corrects the pose estimate with a pose measured by vision, with given standard deviations. See
    * {@link SwerveDrivePoseEstimator#addVisionMeasurement(Pose2d, double, Matrix)}.
+   *
+   * @param visionMeasurement robot pose on the field measured by vision
+   * @param timestampSeconds when the measurement was taken, in seconds
+   * @param stdDevs standard deviations of the measurement (x meters, y meters, heading radians);
+   *     larger values trust the measurement less
    */
   public void addVisionMeasurement(
       Pose2d visionMeasurement, double timestampSeconds, Matrix<N3, N1> stdDevs) {
@@ -328,38 +389,58 @@ public class Chassis extends SubsystemBase {
   }
 
   /**
-   * Reset the estimated pose of the swerve drive on the field.
+   * Resets the estimated pose of the swerve drive on the field.
    *
-   * @param pose         New robot pose.
-   * @param resetSimPose If the simulated robot pose should also be reset. This
-   *                     effectively
-   *                     teleports the robot and should only be used during the
-   *                     setup of the simulation world.
+   * @param pose new robot pose
+   * @param resetSimPose currently unused; kept for a future simulation that tracks its own pose
    */
   public void resetPose(Pose2d pose, boolean resetSimPose) { 
     poseEstimator.resetPosition(getRotation2d(), getModulePositions(), pose);
   }
 
-    public void resetPose(Pose2d pose) {
+  /**
+   * Resets the estimated pose of the swerve drive on the field.
+   *
+   * @param pose new robot pose
+   */
+  public void resetPose(Pose2d pose) {
     resetPose(pose, false);
   }
 
-  /** Get the estimated pose of the swerve drive on the field. */
+  /**
+   * Gets the estimated pose of the swerve drive on the field.
+   *
+   * @return the estimated pose (meters and heading)
+   */
   public Pose2d getPose() {
     return poseEstimator.getEstimatedPosition();
   }
 
-  /** Raw gyro yaw (this may not match the field heading!). */
+  /**
+   * Gets the raw NavX yaw. This may not match the field heading.
+   *
+   * @return yaw in degrees, typically -180 to 180, or 0 if the NavX isn't available
+   */
   public double getYaw() {
     return navx == null ? 0.0 : navx.getYaw().map(a -> a.in(Degrees)).orElse(0.0);
   }
 
+  /**
+   * Gets the robot roll, corrected by the offset measured at startup.
+   *
+   * @return roll in degrees, or the startup offset alone if the NavX isn't available
+   */
   public double getRoll() {
     double roll = navx == null ? 0.0 : navx.getRoll().map(a -> a.in(Degrees)).orElse(0.0);
     return Math.toDegrees(SwerveUtils.WrapAngle(Math.toRadians(-roll) + rollOffset));
   }
 
-  /** Robot heading, counterclockwise positive. Holds the last reading if the NavX stops streaming. */
+  /**
+   * Gets the robot heading, counterclockwise positive. In simulation this is the simulated heading.
+   * On the robot it holds the last NavX reading if the NavX stops streaming.
+   *
+   * @return the robot heading
+   */
   public Rotation2d getRotation2d() {
     if (RobotBase.isSimulation()) {
       return simHeading;
@@ -370,7 +451,11 @@ public class Chassis extends SubsystemBase {
     return lastHeading;
   }
 
-  /** Continuous heading in degrees, which does not wrap at +/-180. */
+  /**
+   * Gets the continuous NavX heading, which does not wrap at +/-180 degrees.
+   *
+   * @return heading in degrees, or 0 if the NavX isn't available
+   */
   public double getAngle() {
     return navx == null ? 0.0 : navx.getAngle().map(a -> a.in(Degrees)).orElse(0.0);
   }
@@ -402,12 +487,9 @@ public class Chassis extends SubsystemBase {
   // }
 
   /**
-   * 
-   * @param xSpeed
-   * @param ySpeed
-   * @param rot
-   * @param fieldRelative
-   * @param rateLimit
+   * Gets the chassis velocity, computed from the current state of the four modules.
+   *
+   * @return robot-relative velocity (vx and vy in meters per second, omega in radians per second)
    */
   public ChassisVelocities getRobotRelativeSpeeds() {
     // Convert module states to chassis speeds
@@ -418,12 +500,11 @@ public class Chassis extends SubsystemBase {
   }
 
   /**
-   * 
-   * @param xSpeed
-   * @param ySpeed
-   * @param rot
-   * @param fieldRelative
-   * @param rateLimit
+   * Drives the robot at a robot-relative velocity. Wheel speeds are scaled down if any module would
+   * exceed the maximum speed.
+   *
+   * @param chassisSpeeds robot-relative velocity (vx and vy in meters per second, omega in radians
+   *     per second)
    */
   public void driveRobotRelative(ChassisVelocities chassisSpeeds) {
     var swerveModuleStates = SwerveDriveKinematics.desaturateWheelVelocities(
@@ -437,20 +518,32 @@ public class Chassis extends SubsystemBase {
 
   private boolean flipPath = false;
 
+  /**
+   * Sets whether paths should be flipped, for example for the red alliance side of the field.
+   *
+   * @param fp true to flip paths
+   */
   public void setFlipPath(boolean fp) {
     flipPath = fp;
   }
 
+  /**
+   * Returns whether paths should be flipped.
+   *
+   * @return true if paths are flipped
+   * @see #setFlipPath(boolean)
+   */
   public boolean getFlipPath() {
     return flipPath;
   }
 
   /**
-   * Method to drive the robot using joystick info.
+   * Drives the robot from joystick-style inputs. Each input is a fraction of full speed and is
+   * scaled by the chassis maximum speed and maximum angular speed.
    *
-   * @param xSpeed        Speed of the robot in the x direction (forward).
-   * @param ySpeed        Speed of the robot in the y direction (sideways).
-   * @param rot           Angular rate of the robot.
+   * @param xSpeed        Forward speed, -1 to 1 (positive is forward).
+   * @param ySpeed        Sideways speed, -1 to 1 (positive is left).
+   * @param rot           Rotation rate, -1 to 1 (positive is counterclockwise).
    * @param fieldRelative Whether the provided x and y speeds are relative to the
    *                      field.
    * @param rateLimit     Whether to enable rate limiting for smoother control.
@@ -545,9 +638,11 @@ public class Chassis extends SubsystemBase {
   }
 
   /**
-   * Sets the swerve ModuleStates.
+   * Sets the speed and angle of each swerve module. Wheel speeds are scaled down if any module
+   * would exceed the maximum speed.
    *
-   * @param desiredStates The desired SwerveModule states.
+   * @param states desired module velocities in kinematics order: front left, front right, rear
+   *     left, rear right
    */
   public void setModuleStates(SwerveModuleVelocity[] states) {
     var desiredStates = SwerveDriveKinematics.desaturateWheelVelocities(

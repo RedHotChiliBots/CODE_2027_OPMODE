@@ -30,7 +30,11 @@ public class Robot extends OpModeRobot {
     m_robotContainer = new RobotContainer();
   }
 
-  /** Gives OpModes access to the subsystems, controllers and commands. */
+  /**
+   * Gives OpModes access to the subsystems, controllers and commands.
+   *
+   * @return the robot container
+   */
   public RobotContainer getContainer() {
     return m_robotContainer;
   }
@@ -56,6 +60,7 @@ public class Robot extends OpModeRobot {
   @Override
   public void disabledInit() {}
 
+  /** This function is called periodically while the robot is disabled, whatever OpMode is selected. */
   @Override
   public void disabledPeriodic() {}
 

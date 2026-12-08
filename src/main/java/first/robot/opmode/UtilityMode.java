@@ -14,16 +14,22 @@ import org.wpilib.opmode.Utility;
 public class UtilityMode extends PeriodicOpMode {
   private final Robot robot;
 
-  /** The Robot instance is passed into the opmode via the constructor. */
+  /**
+   * Creates the OpMode. Called when it is selected on the Driver Station.
+   *
+   * @param robot the robot, passed in automatically, giving access to its subsystems
+   */
   public UtilityMode(Robot robot) {
     this.robot = robot;
   }
 
+  /** Called once when the robot is enabled. Cancels all running commands. */
   @Override
   public void start() {
     CommandScheduler.getInstance().cancelAll();
   }
 
+  /** Called every robot loop while enabled. Nothing to do yet. */
   @Override
   public void periodic() {}
 }

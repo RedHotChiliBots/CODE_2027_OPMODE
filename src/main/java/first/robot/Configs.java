@@ -7,9 +7,26 @@ import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import first.robot.Constants.ModuleConstants;
 import first.robot.Constants.MotorConstants;
 
+/** SPARK motor controller configurations, applied once when each motor is created. */
 public final class Configs {
+	private Configs() {}
+
+	/**
+	 * Configurations and unit conversions for a MAXSwerve module. Used by {@link
+	 * first.robot.subsystems.MAXSwerveModule}.
+	 */
 	public static final class MAXSwerveModule {
+		private MAXSwerveModule() {}
+
+		/**
+		 * Driving motor (SPARK Flex): brake mode, 50 A current limit, and velocity PID with feedforward
+		 * on the motor's built-in encoder. Setpoints are in motor RPM.
+		 */
 		public static final SparkMaxConfig drivingConfig = new SparkMaxConfig();
+		/**
+		 * Turning motor (SPARK MAX): brake mode, inverted, 20 A current limit, and position PID on the
+		 * absolute encoder, wrapping at one rotation. Setpoints are in absolute-encoder rotations.
+		 */
 		public static final SparkMaxConfig turningConfig = new SparkMaxConfig();
 
 		// REVLib 2027 removed encoder conversion factors: the SPARK now always reports

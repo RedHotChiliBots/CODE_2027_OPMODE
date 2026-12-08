@@ -12,12 +12,15 @@ import org.wpilib.framework.RobotBase;
  * call.
  */
 public final class Main {
+  /** Not used: this class only holds {@link #main(String...)}. */
   private Main() {}
 
   /**
    * Main initialization function. Do not perform any initialization here.
    *
    * <p>If you change your main robot class, change the parameter type.
+   *
+   * @param args command-line arguments (not used)
    */
   public static void main(String... args) {
     RobotBase.startRobot(first.robot.Robot::new);

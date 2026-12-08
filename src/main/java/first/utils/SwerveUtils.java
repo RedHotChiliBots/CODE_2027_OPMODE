@@ -1,6 +1,9 @@
 package first.utils;
 
+/** Angle and step helpers used to rate-limit swerve drive direction changes. */
 public class SwerveUtils {
+    private SwerveUtils() {}
+
 
     /**
      * Steps a value towards a target with a specified step size.

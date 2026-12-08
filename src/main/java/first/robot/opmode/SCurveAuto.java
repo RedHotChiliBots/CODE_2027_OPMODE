@@ -16,11 +16,16 @@ public class SCurveAuto extends PeriodicOpMode {
   private final Robot robot;
   private Command m_autonomousCommand;
 
-  /** The Robot instance is passed into the opmode via the constructor. */
+  /**
+   * Creates the OpMode. Called when it is selected on the Driver Station.
+   *
+   * @param robot the robot, passed in automatically, giving access to its subsystems
+   */
   public SCurveAuto(Robot robot) {
     this.robot = robot;
   }
 
+  /** Called once when the robot is enabled. Schedules the S-curve trajectory command. */
   @Override
   public void start() {
     m_autonomousCommand = robot.getContainer().getAutonomousCommand();
@@ -29,9 +34,14 @@ public class SCurveAuto extends PeriodicOpMode {
     }
   }
 
+  /**
+   * Called every robot loop while enabled. Nothing to do here: the CommandScheduler, run from
+   * {@link Robot#robotPeriodic()}, runs the trajectory command.
+   */
   @Override
   public void periodic() {}
 
+  /** Called once when the robot is disabled. Cancels the trajectory command if it is still running. */
   @Override
   public void end() {
     // Stop the autonomous command when the robot is disabled, so it does not carry over.

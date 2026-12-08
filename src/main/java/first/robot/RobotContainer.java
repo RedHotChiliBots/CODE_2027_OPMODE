@@ -17,7 +17,7 @@ import org.wpilib.math.trajectory.DrivetrainSplineTrajectoryGenerator;
 import org.wpilib.driverstation.XboxController;
 import org.wpilib.system.Timer;
 import first.robot.Constants.AutoConstants;
-import first.robot.Constants.DriveConstants;
+import first.robot.Constants.ChassisConstants;
 import first.robot.Constants.OIConstants;
 import first.robot.subsystems.Chassis;
 import org.wpilib.command2.Command;
@@ -28,7 +28,7 @@ import org.wpilib.command2.RunCommand;
 import org.wpilib.command2.button.JoystickButton;
 import java.util.List;
 
-/*
+/**
  * This class is where the bulk of the robot should be declared.  Since Command-based is a
  * "declarative" paradigm, very little robot logic should actually be handled in the {@link Robot}
  * periodic methods (other than the scheduler calls).  Instead, the structure of the robot
@@ -38,7 +38,7 @@ public class RobotContainer {
   // The robot's subsystems
   private final Chassis m_robotDrive = new Chassis();
 
-  // The driver's controller
+  /** The driver's controller, on Driver Station port {@link OIConstants#kDriverControllerPort}. */
   XboxController m_driverController = new XboxController(OIConstants.kDriverControllerPort);
 
   /** The container for the robot. Contains subsystems, OI devices, and commands. */
@@ -85,7 +85,7 @@ public class RobotContainer {
                 AutoConstants.kMaxSpeedMetersPerSecond,
                 AutoConstants.kMaxAccelerationMetersPerSecondSquared)
             // Add kinematics to ensure max speed is actually obeyed
-            .setKinematics(DriveConstants.kDriveKinematics);
+            .setKinematics(ChassisConstants.kDriveKinematics);
 
     // An example trajectory to follow. All units in meters.
     var exampleTrajectory =
@@ -149,7 +149,7 @@ public class RobotContainer {
 
           var robotRelative = new ChassisVelocities(vx, vy, omega).toRobotRelative(pose.getRotation());
           m_robotDrive.setModuleStates(
-              DriveConstants.kDriveKinematics.toSwerveModuleVelocities(robotRelative));
+              ChassisConstants.kDriveKinematics.toSwerveModuleVelocities(robotRelative));
         },
         interrupted -> timer.stop(),
         () -> timer.hasElapsed(trajectory.duration()),

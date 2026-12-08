@@ -22,6 +22,11 @@ import com.revrobotics.RelativeEncoder;
 import first.robot.Configs;
 import first.robot.Constants.CANIdConstants;
 
+/**
+ * One REV MAXSwerve module: a SPARK Flex driving motor and a SPARK MAX turning motor with a
+ * Through Bore absolute encoder. Converts between the SPARKs' native units and meters/radians, and
+ * models the module when running in simulation.
+ */
 public class MAXSwerveModule {
 	private final SparkFlex m_drivingSpark;
 	private final SparkMax m_turningSpark;
@@ -47,6 +52,11 @@ public class MAXSwerveModule {
 	 * encoder, and PID controller. This configuration is specific to the REV
 	 * MAXSwerve Module built with NEOs, SPARKS MAX, and a Through Bore
 	 * Encoder.
+	 *
+	 * @param drivingCANId CAN ID of the driving motor's SPARK Flex
+	 * @param turningCANId CAN ID of the turning motor's SPARK MAX
+	 * @param chassisAngularOffset angle of the module's absolute encoder zero relative to the
+	 *     chassis, in radians
 	 */
 	public MAXSwerveModule(int drivingCANId, int turningCANId, double chassisAngularOffset) {
 		m_drivingCANId = drivingCANId;
@@ -133,25 +143,47 @@ public class MAXSwerveModule {
 		m_desiredState = desiredState;
 	}
 
-	/** Wheel speed in meters per second. */
+	/**
+	 * Gets the wheel speed from the driving motor's encoder.
+	 *
+	 * @return wheel speed in meters per second
+	 */
 	public double getDriveVel() {
 		return m_drivingEncoder.getVelocity().get() * Configs.MAXSwerveModule.kDrivingVelocityFactor;
 	}
 
-	/** Wheel distance travelled in meters. */
+	/**
+	 * Gets the distance the wheel has travelled since the encoder was last reset.
+	 *
+	 * @return distance in meters
+	 */
 	public double getDrivePos() {
 		return m_drivingEncoder.getPosition().get() * Configs.MAXSwerveModule.kDrivingPositionFactor;
 	}
 
-	/** Module angle in radians, from the absolute encoder. */
+	/**
+	 * Gets the module angle from the absolute encoder, without the chassis angular offset.
+	 *
+	 * @return angle in radians
+	 */
 	public double getTurnPos() {
 		return m_turningEncoder.getPosition().get() * Configs.MAXSwerveModule.kTurningPositionFactor;
 	}
 
+	/**
+	 * Gets the CAN ID of the driving motor's SPARK Flex.
+	 *
+	 * @return driving CAN ID
+	 */
 	public int getDrivingCANId() {
 		return m_drivingCANId;
 	}
 
+	/**
+	 * Gets the CAN ID of the turning motor's SPARK MAX.
+	 *
+	 * @return turning CAN ID
+	 */
 	public int getTurningCANId() {
 		return m_turningCANId;
 	}
