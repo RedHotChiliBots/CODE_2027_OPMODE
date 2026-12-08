@@ -17,7 +17,6 @@ import org.wpilib.math.trajectory.DrivetrainSplineTrajectoryGenerator;
 import org.wpilib.driverstation.XboxController;
 import org.wpilib.system.Timer;
 import first.robot.Constants.AutoConstants;
-import first.robot.Constants.ChassisConstants;
 import first.robot.Constants.DriveConstants;
 import first.robot.Constants.OIConstants;
 import first.robot.subsystems.Chassis;
@@ -54,14 +53,14 @@ public class RobotContainer {
         new RunCommand(
             () ->
                 m_robotDrive.drive(
-                    // Multiply by max speed to map the joystick unitless inputs to actual units.
-                    // This will map the [-1, 1] to [max speed backwards, max speed forwards],
-                    // converting them to actual units.
-                    m_driverController.getLeftY() * ChassisConstants.kMaxSpeedMetersPerSecond,
-                    m_driverController.getLeftX() * ChassisConstants.kMaxSpeedMetersPerSecond,
-                    m_driverController.getRightX()
-                        * ChassisConstants.kMaxAngularSpeed,    //kMaxModuleAngularSpeedRadiansPerSecond,
-                    false, 
+                    // drive() takes unitless [-1, 1] inputs and scales them to max speed itself.
+                    // The sticks are negated to match WPILib robot coordinates: pushing forward
+                    // gives a negative Y but means +x (forward); pushing right gives a positive X
+                    // but means -y (right) and clockwise rotation (negative).
+                    -m_driverController.getLeftY(),
+                    -m_driverController.getLeftX(),
+                    -m_driverController.getRightX(),
+                    false,
                     false),
             m_robotDrive));
   }

@@ -4,6 +4,7 @@
 
 package first.robot.subsystems;
 
+import org.wpilib.framework.RobotBase;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
@@ -36,6 +37,10 @@ public class MAXSwerveModule {
 
 	private double m_chassisAngularOffset = 0;
 	private SwerveModuleVelocity m_desiredState = new SwerveModuleVelocity(0.0, new Rotation2d());
+
+	// Simulation: the SPARKs don't move in simulation, so the module is assumed to
+	// reach its commanded speed and angle instantly. Distance is integrated here.
+	private double m_simDrivePos = 0.0;
 
 	/**
 	 * Constructs a MAXSwerveModule and configures the driving and turning motor,
@@ -75,6 +80,9 @@ public class MAXSwerveModule {
 	 * @return The current state of the module.
 	 */
 	public SwerveModuleVelocity getState() {
+		if (RobotBase.isSimulation()) {
+			return new SwerveModuleVelocity(m_desiredState.velocity, m_desiredState.angle);
+		}
 		// Apply chassis angular offset to the encoder position to get the position
 		// relative to the chassis.
 		return new SwerveModuleVelocity(getDriveVel(),
@@ -87,6 +95,9 @@ public class MAXSwerveModule {
 	 * @return The current position of the module.
 	 */
 	public SwerveModulePosition getPosition() {
+		if (RobotBase.isSimulation()) {
+			return new SwerveModulePosition(m_simDrivePos, m_desiredState.angle);
+		}
 		// Apply chassis angular offset to the encoder position to get the position
 		// relative to the chassis.
 		return new SwerveModulePosition(
@@ -148,5 +159,15 @@ public class MAXSwerveModule {
 	/** Zeroes all the SwerveModule encoders. */
 	public void resetEncoders() {
 		m_drivingEncoder.setPosition(0);
+		m_simDrivePos = 0.0;
+	}
+
+	/**
+	 * Advances the simulated module by one time step, driving at the commanded speed.
+	 *
+	 * @param dtSeconds time since the last update
+	 */
+	public void simulationUpdate(double dtSeconds) {
+		m_simDrivePos += m_desiredState.velocity * dtSeconds;
 	}
 }

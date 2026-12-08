@@ -35,6 +35,10 @@ import org.wpilib.hardware.power.PowerDistribution;
 import org.wpilib.hardware.power.PowerDistribution.ModuleType;
 // import org.wpilib.simulation.ADXRS450_GyroSim; //TODO Add Simulation
 import org.wpilib.telemetry.Telemetry;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.networktables.DoubleArrayPublisher;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.StringPublisher;
 import org.wpilib.command2.SubsystemBase;
 import first.robot.Constants.CANIdConstants;
 import first.robot.Constants.ChassisConstants;
@@ -68,6 +72,30 @@ public class Chassis extends SubsystemBase {
 
   // Last heading the NavX reported, used while it is not streaming
   private Rotation2d lastHeading = Rotation2d.ZERO;
+
+  // Simulation: heading integrated from the commanded rotation rate (the NavX
+  // reports nothing in simulation)
+  private Rotation2d simHeading = Rotation2d.ZERO;
+
+  // Robot position on the field, shown by Elastic's Field widget at /Telemetry/Field.
+  //
+  // Why this doesn't use the Field2d class:
+  // In WPILib 2027, Field2d is published with Telemetry.log("Field", field), and it sends the
+  // robot pose as a "struct:Pose2d[]" topic. Elastic 2027.0.0-alpha9 (bundled with WPILib
+  // 2027 alpha 7) does not decode that format: the Field widget shows the field and a robot,
+  // but the robot stays at its default spot even though the pose topic is updating.
+  //
+  // So the field is published by hand in the classic Field2d layout, which Elastic reads:
+  //   /Telemetry/Field/.type = "Field2d"  (tells Elastic to use the Field widget)
+  //   /Telemetry/Field/Robot = [x meters, y meters, heading degrees]  (double[])
+  // Other field objects (e.g. a trajectory) would be added the same way, as more double[]
+  // topics under /Telemetry/Field, each holding x, y, degrees for every pose.
+  //
+  // TODO: once Elastic reads struct:Pose2d[], go back to Field2d:
+  //   private final Field2d field = new Field2d();
+  //   ... in periodic(): field.setRobotPose(currPose); Telemetry.log("Field", field);
+  private final StringPublisher fieldTypePub;
+  private final DoubleArrayPublisher fieldRobotPub;
 
   private double pitchOffset = 0.0;
   private double rollOffset = 0.0;
@@ -108,6 +136,12 @@ public class Chassis extends SubsystemBase {
   /** Creates a new DriveSubsystem. */
   public Chassis() {
     System.out.println("+++++ Starting Chassis Constructor +++++");
+
+    // Field widget for Elastic: a ".type" of Field2d plus the robot pose array
+    var nt = NetworkTableInstance.getDefault();
+    fieldTypePub = nt.getStringTopic("/Telemetry/Field/.type").publish();
+    fieldTypePub.set("Field2d");
+    fieldRobotPub = nt.getDoubleArrayTopic("/Telemetry/Field/Robot").publish();
 
     // ==============================================================
     // Initialize Rev PDH
@@ -156,6 +190,9 @@ public class Chassis extends SubsystemBase {
     double[] currPoseArray = new double[] { currPose.getX(), currPose.getY(), currPose.getRotation().getDegrees() };
     Telemetry.log("pose/curr", currPoseArray);
 
+    fieldRobotPub.set(new double[] {
+        currPose.getX(), currPose.getY(), currPose.getRotation().getDegrees() });
+
     if (calcPitch) {
       pitch = navx.getPitch().map(a -> a.in(Degrees)).orElse(pitch);
       totPitch += pitch;
@@ -200,6 +237,20 @@ public class Chassis extends SubsystemBase {
     // SmartDashboard.putNumber("swerve/velfactorE",
     // m_frontLeft.getDriveVelFactor());
     // SmartDashboard.putBoolean("pdh/channel", pdh.getSwitchableChannel());
+  }
+
+  @Override
+  public void simulationPeriodic() {
+    double dt = 0.02; // robot loop period
+
+    m_frontLeft.simulationUpdate(dt);
+    m_frontRight.simulationUpdate(dt);
+    m_rearLeft.simulationUpdate(dt);
+    m_rearRight.simulationUpdate(dt);
+
+    // Turn the simulated gyro by the chassis rotation the modules are producing
+    ChassisVelocities velocities = getRobotRelativeSpeeds();
+    simHeading = simHeading.plus(Rotation2d.fromRadians(velocities.omega * dt));
   }
 
   /** Updates the field relative position of the robot. */
@@ -310,6 +361,9 @@ public class Chassis extends SubsystemBase {
 
   /** Robot heading, counterclockwise positive. Holds the last reading if the NavX stops streaming. */
   public Rotation2d getRotation2d() {
+    if (RobotBase.isSimulation()) {
+      return simHeading;
+    }
     if (navx != null) {
       navx.getRotation2d().ifPresent(r -> lastHeading = r);
     }
@@ -514,6 +568,7 @@ public class Chassis extends SubsystemBase {
 
   /** Zeroes the heading of the robot. */
   public void zeroYaw() {
+    simHeading = Rotation2d.ZERO;
     if (navx != null) {
       navx.resetYaw();
     }
