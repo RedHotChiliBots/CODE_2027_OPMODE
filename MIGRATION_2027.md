@@ -12,6 +12,16 @@ JAVA_HOME=~/wpilib/2027_alpha7/jdk ./gradlew build
 
 VS Code with the WPILib extension uses this JDK automatically.
 
+## Simulation on Linux (GNOME / Wayland)
+
+If the Sim GUI window opens without a title bar and can't be moved or resized, install the libdecor Cairo plugin, then restart the simulation:
+
+```bash
+sudo apt install libdecor-0-plugin-1-cairo
+```
+
+The 2027 Sim GUI uses SDL3, which draws its own title bar on Wayland through libdecor. The GTK plugin that Ubuntu installs by default doesn't work in the simulator, and without a fallback plugin the window gets no title bar. If installing the plugin doesn't help, run the simulator through X11 instead: `SDL_VIDEO_DRIVER=x11 ./gradlew simulateJava`. To move the window in the meantime, hold Super and drag it.
+
 ## Vendordeps
 
 | File | Version | Notes |
